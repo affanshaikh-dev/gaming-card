@@ -1,0 +1,17 @@
+{
+  "name": "gaming-card",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node --check api/index.js && node --check server/index.js && node --check server/app.js && node --check server/db.js && node --check server/points.js && node --check server/security.js && node --check public/app.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "node --env-file-if-exists=.env --test"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}
