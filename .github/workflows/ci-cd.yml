@@ -1,0 +1,90 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Build, Test & Security Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check (build)
+        run: npm run build
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Verify strict CSP (no inline style attributes)
+        run: |
+          if grep -rn 'style=' public/app.js public/index.html; then
+            echo "Inline style= attribute detected (violates strict CSP)"
+            exit 1
+          fi
+
+      - name: Ensure no .env files are committed
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "Secret .env file committed to repository!"
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy to Vercel (Production)
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Vercel CI secrets
+        id: check
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping automated deploy: add VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID in GitHub repo secrets to enable CI deploys."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Vercel CLI
+        if: steps.check.outputs.configured == 'true'
+        run: npm install --global vercel@69.11.1
+
+      - name: Pull Vercel environment
+        if: steps.check.outputs.configured == 'true'
+        run: vercel pull --yes --environment=production
+
+      - name: Build prebuilt artifacts
+        if: steps.check.outputs.configured == 'true'
+        run: vercel build --prod
+
+      - name: Deploy prebuilt output to production
+        if: steps.check.outputs.configured == 'true'
+        run: vercel deploy --prebuilt --prod
